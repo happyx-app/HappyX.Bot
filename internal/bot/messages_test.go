@@ -499,7 +499,7 @@ func TestKudosMenu(t *testing.T) {
 		t.Fatalf("modal title has %d characters: %q", n, m.Title)
 	}
 	in := m.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.TextInput)
-	if !in.Required || in.MaxLength != kudosMaxLength || in.CustomID != "message" {
+	if in.Required == nil || !*in.Required || in.MaxLength != kudosMaxLength || in.CustomID != "message" {
 		t.Fatalf("modal input: %+v", in)
 	}
 	if got := kudosModal(i18n.Get("es"), kudosID{}, &discordgo.User{Username: "bea", GlobalName: "Bea"}).Title; got != "Kudos para Bea" {

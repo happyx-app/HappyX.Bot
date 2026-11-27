@@ -210,7 +210,7 @@ func gameModal(l *i18n.Locale, id gameID) *discordgo.InteractionResponseData {
 		CustomID:    "answer",
 		Label:       l.T("game.modal_label"),
 		Style:       discordgo.TextInputParagraph,
-		Required:    true,
+		Required:    new(true),
 		MaxLength:   gameAnswerMax,
 		Placeholder: l.T("game.modal_placeholder"),
 	}

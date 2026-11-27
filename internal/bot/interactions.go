@@ -47,6 +47,8 @@ const (
 	optSurvey    = "survey"
 	optFrom      = "from"
 	optTo        = "to"
+	optWhere     = "where"
+	optNote      = "note"
 
 	// maxAnonymityThreshold is the API's highest anonymity threshold.
 	maxAnonymityThreshold = 50
@@ -111,9 +113,14 @@ func commands() []*discordgo.ApplicationCommand {
 			Name: en.T("days." + p.key), NameLocalizations: *localized("days." + p.key), Value: p.key,
 		})
 	}
+	// Without dates /happyx vacation lists them, to change or remove one or add another.
 	vacationFrom := opt(discordgo.ApplicationCommandOptionString, optFrom)
 	vacationTo := opt(discordgo.ApplicationCommandOptionString, optTo)
-	vacationFrom.Required, vacationTo.Required = true, true
+	vacationWhere := opt(discordgo.ApplicationCommandOptionString, optWhere)
+	vacationWhere.Autocomplete = true
+	vacationNote := opt(discordgo.ApplicationCommandOptionString, optNote)
+	noteMax := maxVacationNote
+	vacationNote.MaxLength = noteMax
 	language := opt(discordgo.ApplicationCommandOptionString, optLanguage)
 	for _, code := range i18n.Codes() {
 		language.Choices = append(language.Choices, &discordgo.ApplicationCommandOptionChoice{
@@ -138,7 +145,7 @@ func commands() []*discordgo.ApplicationCommand {
 			sub(cmdStatus),
 			sub(cmdPause),
 			sub(cmdResume),
-			sub(cmdVacation, vacationFrom, vacationTo),
+			sub(cmdVacation, vacationFrom, vacationTo, vacationWhere, vacationNote),
 			sub(cmdReport, period),
 			sub(cmdKudos, kudosUser, kudosMessage),
 			sub(cmdSetup),
@@ -184,6 +191,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		b.handleCommand(ctx, i)
+	case discordgo.InteractionApplicationCommandAutocomplete:
+		b.handleAutocomplete(ctx, i)
 	case discordgo.InteractionMessageComponent:
 		customID := i.MessageComponentData().CustomID
 		if id, ok := parseTeamID(customID); ok {
@@ -196,6 +205,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 		if id, ok := parseSetupID(customID); ok {
 			b.handleSetup(ctx, i, id)
+			return
+		}
+		if id, ok := parseVacID(customID); ok {
+			b.handleVacation(ctx, i, id)
 			return
 		}
 		if b.handleTestButton(ctx, i, customID) {
@@ -222,6 +235,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 		if id, ok := parseKudosID(data.CustomID); ok {
 			b.handleKudosModal(ctx, i, id, data)
+			return
+		}
+		if id, ok := parseVacID(data.CustomID); ok && (id.Action == vacAddModal || id.Action == vacEditModal) {
+			b.handleVacationModal(ctx, i, id, data)
 			return
 		}
 		b.handleNoteModal(ctx, i)
@@ -342,10 +359,6 @@ func (b *Bot) handleNoteModal(ctx context.Context, i *discordgo.InteractionCreat
 	if !ok {
 		return
 	}
-	if id.Action == actionVacModal {
-		b.handleVacationModal(ctx, i, id, data)
-		return
-	}
 	if id.Action != actionNoteModal {
 		return
 	}
@@ -359,19 +372,37 @@ func (b *Bot) handleNoteModal(ctx context.Context, i *discordgo.InteractionCreat
 	b.respond(i, discordgo.InteractionResponseUpdateMessage, carriedGame(i.Message).onto(b.thanks(ctx, l, g, id, user, comment)))
 }
 
-func modalValue(data discordgo.ModalSubmitInteractionData, field string) string {
+// modalFields are the modal's inputs, in action rows or in labels.
+func modalFields(data discordgo.ModalSubmitInteractionData) []discordgo.MessageComponent {
+	var out []discordgo.MessageComponent
 	for _, c := range data.Components {
-		row, ok := c.(*discordgo.ActionsRow)
-		if !ok {
-			continue
+		switch c := c.(type) {
+		case *discordgo.ActionsRow:
+			out = append(out, c.Components...)
+		case *discordgo.Label:
+			out = append(out, c.Component)
 		}
-		for _, rc := range row.Components {
-			if in, ok := rc.(*discordgo.TextInput); ok && in.CustomID == field {
-				return in.Value
-			}
+	}
+	return out
+}
+
+func modalValue(data discordgo.ModalSubmitInteractionData, field string) string {
+	for _, c := range modalFields(data) {
+		if in, ok := c.(*discordgo.TextInput); ok && in.CustomID == field {
+			return in.Value
 		}
 	}
 	return ""
+}
+
+// modalValues is what was picked in the modal's menu field, nil if it has none.
+func modalValues(data discordgo.ModalSubmitInteractionData, field string) []string {
+	for _, c := range modalFields(data) {
+		if s, ok := c.(*discordgo.SelectMenu); ok && s.CustomID == field {
+			return s.Values
+		}
+	}
+	return nil
 }
 
 // --- Slash commands (in a server; dm.go has the ones that also work in a DM) ---
@@ -410,7 +441,7 @@ func (b *Bot) handleCommand(ctx context.Context, i *discordgo.InteractionCreate)
 		if g.DiscordID == "" {
 			g.DiscordID = i.GuildID
 		}
-		ended, err := b.resume(ctx, g, user)
+		ended, later, err := b.resume(ctx, g, user)
 		if err != nil {
 			b.replyError(i, l, err)
 			return
@@ -419,7 +450,7 @@ func (b *Bot) handleCommand(ctx context.Context, i *discordgo.InteractionCreate)
 		if g.Name == "" {
 			g.Name = b.guildName(i.GuildID)
 		}
-		b.ephemeral(i, resumedText(l, g.Name, ended))
+		b.ephemeral(i, resumedText(l, g.Name, ended, later))
 	case cmdVacation:
 		b.cmdVacation(ctx, i, l, user, sub.Options)
 	case cmdConfig:

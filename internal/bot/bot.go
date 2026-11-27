@@ -33,6 +33,8 @@ type Bot struct {
 	skip map[string]time.Time
 	// aliveNotes holds, per team note ID, when its message was last seen in its channel.
 	aliveNotes sync.Map
+	// vacationDrafts holds, per user, the vacation they typed that couldn't be saved, for «Fix».
+	vacationDrafts sync.Map
 
 	commandID atomic.Pointer[string] // /happyx's ID once registered, for clickable mentions
 

@@ -266,7 +266,7 @@ func noteModal(l *i18n.Locale, g api.Guild, id surveyID) *discordgo.InteractionR
 				CustomID:    "comment",
 				Label:       label,
 				Style:       discordgo.TextInputParagraph,
-				Required:    true,
+				Required:    new(true),
 				MaxLength:   500,
 				Placeholder: l.T("modal.placeholder"),
 			},

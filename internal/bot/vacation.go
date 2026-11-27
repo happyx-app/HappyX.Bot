@@ -86,16 +86,6 @@ func parseVacationDate(s string, notBefore time.Time) (time.Time, bool) {
 	return t, true
 }
 
-// discordDate shows a day in each reader's own language and format. Noon UTC stays the same
-// day in every timezone people work in.
-func discordDate(day string) string {
-	t, err := time.Parse(isoDate, day)
-	if err != nil {
-		return day
-	}
-	return fmt.Sprintf("<t:%d:D>", t.Add(12*time.Hour).Unix())
-}
-
 // guildToday is today's date in the server's timezone.
 func guildToday(g api.Guild, now time.Time) time.Time {
 	loc, err := time.LoadLocation(g.Timezone)

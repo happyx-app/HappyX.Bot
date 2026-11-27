@@ -126,33 +126,40 @@ func TestYesterdayQuestion(t *testing.T) {
 	}
 }
 
-// Resuming ends a vacation going on today, and says so; one planned for later stays.
+// Resuming ends a vacation going on today, and says so, with the ones still planned.
 func TestResumeVacation(t *testing.T) {
 	// The API ends the vacations that cover today and returns them; one planned for later stays.
-	ended := `[{"from":"2026-10-20","to":"2026-10-30","set_by_admin":false},{"from":"2026-10-22","to":"2026-10-24","discord_guild_id":"` + fGuild + `","set_by_admin":true}]`
+	ended := `[{"id":1,"from":"2026-10-20","to":"2026-10-30","everywhere":true,"guilds":[]},{"id":2,"from":"2026-10-22","to":"2026-10-24","guilds":[{"discord_guild_id":"` + fGuild + `","name":"Equipo"}],"set_by_admin":true}]`
 	f := &fake{h: map[string]func(http.ResponseWriter, *http.Request){
 		"PUT /v1/guilds/" + fGuild + "/members/" + fUser: reply(`{}`),
 		"DELETE /v1/guilds/" + fGuild + "/members/" + fUser + "/vacations": func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, ended)
 		},
+		"GET /v1/guilds/" + fGuild + "/members/" + fUser + "/vacations": reply(`[{"id":3,"from":"2027-02-01","to":"2027-02-05","guilds":[{"discord_guild_id":"` + fGuild + `","name":"Equipo"}]}]`),
 	}}
 	b := fakeBot(t, f, time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC))
 	g := api.Guild{DiscordID: fGuild, Name: "Equipo", Timezone: "Europe/Madrid"}
 	user := &discordgo.User{ID: fUser, Username: "ana"}
-	vs, err := b.resume(context.Background(), g, user)
-	if err != nil || len(vs) != 2 {
-		t.Fatalf("the vacations on today end: %v %v", vs, err)
+	vs, later, err := b.resume(context.Background(), g, user)
+	if err != nil || len(vs) != 2 || len(later) != 1 {
+		t.Fatalf("the vacations on today end: %v %v %v", vs, later, err)
 	}
-	text := resumedText(i18n.Get("es"), g.Name, vs)
-	if !strings.Contains(text, "terminan hoy, en todos tus servidores") || !strings.Contains(text, "que te pusieron en **Equipo** terminan hoy") {
-		t.Errorf("says so, for each: %q", text)
+	text := resumedText(i18n.Get("es"), g.Name, vs, later)
+	for _, want := range []string{
+		"🌴 Se han acabado tus vacaciones del 20 al 30 oct 2026, en todos tus servidores.",
+		"🌴 Se han acabado las vacaciones del 22 al 24 oct 2026 que te pusieron en **Equipo**.",
+		"Siguen programadas: **1–5 feb 2027** (solo Equipo).",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in %q", want, text)
+		}
 	}
 
 	ended = `[]`
-	if vs, err := b.resume(context.Background(), g, user); err != nil || len(vs) != 0 {
-		t.Fatalf("none on today: %v %v", vs, err)
+	if vs, later, err := b.resume(context.Background(), g, user); err != nil || len(vs) != 0 || later != nil {
+		t.Fatalf("none on today: %v %v %v", vs, later, err)
 	}
-	if text := resumedText(i18n.Get("es"), g.Name, nil); strings.Contains(text, "🌴") {
+	if text := resumedText(i18n.Get("es"), g.Name, nil, nil); strings.Contains(text, "🌴") {
 		t.Errorf("no vacation line without vacations: %q", text)
 	}
 }

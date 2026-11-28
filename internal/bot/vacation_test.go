@@ -289,7 +289,7 @@ func TestSaveVacation(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			io.WriteString(w, `{"id":5,"from":"2027-02-01","to":"2027-02-05","everywhere":false,"guilds":[{"discord_guild_id":"`+fGuild+`","name":"Equipo Lumen"}],"note":"Curso"}`)
 		},
-		"GET /v1/users/" + fUser + "/vacations": reply(`[]`),
+		"GET /v1/users/" + fUser + "/vacations":   reply(`[]`),
 		"PUT /v1/users/" + fUser + "/vacations/2": reply(`{"id":2,"from":"2026-12-22","to":"2027-01-03","everywhere":true,"guilds":[]}`),
 		"POST /interactions/1/tok/callback": func(w http.ResponseWriter, r *http.Request) {
 			var resp map[string]any

@@ -290,6 +290,7 @@ func TestSaveVacation(t *testing.T) {
 			io.WriteString(w, `{"id":5,"from":"2027-02-01","to":"2027-02-05","everywhere":false,"guilds":[{"discord_guild_id":"`+fGuild+`","name":"Equipo Lumen"}],"note":"Curso"}`)
 		},
 		"GET /v1/users/" + fUser + "/vacations": reply(`[]`),
+		"PUT /v1/users/" + fUser + "/vacations/2": reply(`{"id":2,"from":"2026-12-22","to":"2027-01-03","everywhere":true,"guilds":[]}`),
 		"POST /interactions/1/tok/callback": func(w http.ResponseWriter, r *http.Request) {
 			var resp map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&resp)
@@ -325,9 +326,20 @@ func TestSaveVacation(t *testing.T) {
 		!strings.Contains(string(got), "hxv:fix:0:l") || !strings.Contains(string(got), "hxv:edit:2:l") || !strings.Contains(string(got), "Cambiar las del 22 dic") {
 		t.Errorf("clash: %s", got)
 	}
-	if d, ok := b.draft(fUser); !ok || d.form.Note != "Curso" {
+	if d, ok := b.draft(fUser, 0); !ok || d.form.Note != "Curso" {
 		t.Errorf("what was typed is kept to fix it: %+v", d)
 	}
+
+	// Changing the one it clashed with, from the list, offers to go back to the new one.
+	b.saveVacation(context.Background(), i, es, user, vacationForm{From: "22/12/2026", To: "3/1/2027", Where: []string{whereAll}}, 2, originList)
+	got, _ = json.Marshal(responses[2])
+	if !strings.Contains(string(got), "hxv:fix:0:l") || !strings.Contains(string(got), "Corregir las nuevas") {
+		t.Errorf("back to the new one: %s", got)
+	}
+	if _, ok := b.draft(fUser, 0); !ok {
+		t.Error("the new one's draft is kept")
+	}
+	responses = responses[:2]
 
 	// Days already in the one it clashes with: nothing to fix.
 	b.saveVacation(context.Background(), i, es, user, vacationForm{From: "2/1", To: "4/1", Where: []string{whereAll}}, 0, "")

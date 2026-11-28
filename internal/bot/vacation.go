@@ -335,6 +335,13 @@ type vacationDraft struct {
 	at     time.Time
 }
 
+// draftKey keeps a draft per vacation, so fixing the one a new period clashed with doesn't lose
+// the new period.
+type draftKey struct {
+	user   string
+	editID int64
+}
+
 func (b *Bot) keepDraft(userID string, f vacationForm, editID int64) {
 	now := b.now()
 	b.vacationDrafts.Range(func(k, v any) bool {
@@ -343,11 +350,11 @@ func (b *Bot) keepDraft(userID string, f vacationForm, editID int64) {
 		}
 		return true
 	})
-	b.vacationDrafts.Store(userID, vacationDraft{form: f, editID: editID, at: now})
+	b.vacationDrafts.Store(draftKey{userID, editID}, vacationDraft{form: f, editID: editID, at: now})
 }
 
-func (b *Bot) draft(userID string) (vacationDraft, bool) {
-	v, ok := b.vacationDrafts.Load(userID)
+func (b *Bot) draft(userID string, editID int64) (vacationDraft, bool) {
+	v, ok := b.vacationDrafts.Load(draftKey{userID, editID})
 	if !ok || b.now().Sub(v.(vacationDraft).at) > vacationDraftTTL {
 		return vacationDraft{}, false
 	}
@@ -515,7 +522,7 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 	in, problem := f.input(l, today)
 	if problem != "" {
 		b.keepDraft(user.ID, f, editID)
-		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, problem, nil, origin))
+		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, problem, nil, origin, editID))
 		return
 	}
 	var v api.Vacation
@@ -544,7 +551,7 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 		} else if guilds, err := b.api.UserGuilds(ctx, user.ID); err == nil && len(guilds) <= 1 {
 			key = "vacation.overlaps_dates"
 		}
-		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, l.T(key, args...), &o, origin))
+		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, l.T(key, args...), &o, origin, editID))
 		return
 	case errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Max > 0:
 		b.ephemeral(i, l.T("vacation.at_max", "max", apiErr.Max))
@@ -557,20 +564,18 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 		return
 	}
 	saved := l.T("vacation.saved", "dates", vacationDates(l, v.From, v.To), "where", vacationIn(l, v))
-	// What was typed and couldn't be saved: done with once saved, or still to fix after changing
-	// the one it clashed with.
-	var back []discordgo.MessageComponent
-	if d, ok := b.draft(user.ID); ok {
-		if d.editID == editID {
-			b.vacationDrafts.Delete(user.ID)
-		} else if origin == originText {
-			back = []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: l.T("vacation.fix_new"), Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: originText}.String()},
-			}}}
+	// What was typed for this one is done with. A new period that clashed with this one is still
+	// to fix: a button goes back to it.
+	b.vacationDrafts.Delete(draftKey{user.ID, editID})
+	back := []discordgo.MessageComponent{}
+	if _, ok := b.draft(user.ID, 0); ok && editID != 0 {
+		fixOrigin := originText
+		if origin == originList {
+			fixOrigin = originList
 		}
-	}
-	if back == nil {
-		back = []discordgo.MessageComponent{}
+		back = append(back, discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: l.T("vacation.fix_new"), Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: fixOrigin}.String()},
+		}})
 	}
 	switch origin {
 	case originList:
@@ -580,6 +585,7 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 			return
 		}
 		data.Flags = 0 // updating the ephemeral message keeps it ephemeral
+		data.Components = append(data.Components, back...)
 		b.respond(i, discordgo.InteractionResponseUpdateMessage, data)
 	case originText:
 		b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
@@ -594,7 +600,7 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 // vacationProblem says why a vacation wasn't saved, with a button to fix what was typed and, when
 // it clashes with another of theirs, one to change that one instead. Saving from there updates
 // this message, with the list again if it came from the list (origin).
-func vacationProblem(l *i18n.Locale, text string, clash *api.Vacation, origin string) *discordgo.InteractionResponseData {
+func vacationProblem(l *i18n.Locale, text string, clash *api.Vacation, origin string, editID int64) *discordgo.InteractionResponseData {
 	if origin != originList {
 		origin = originText
 	}
@@ -603,7 +609,7 @@ func vacationProblem(l *i18n.Locale, text string, clash *api.Vacation, origin st
 		fix = l.T("vacation.fix_new")
 	}
 	row := []discordgo.MessageComponent{
-		discordgo.Button{Label: fix, Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: origin}.String()},
+		discordgo.Button{Label: fix, Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, ID: editID, Origin: origin}.String()},
 	}
 	if clash != nil && !clash.SetByAdmin && clash.ID != 0 {
 		label := l.T("vacation.edit_other", "date", shortDate(l, clash.From))
@@ -774,10 +780,13 @@ func (b *Bot) handleVacation(ctx context.Context, i *discordgo.InteractionCreate
 			b.openVacationModal(ctx, i, l, user, vacationForm{From: inputDate(v.From), To: inputDate(v.To), Where: whereOf(v), Note: v.Note}, &v, id.Origin)
 		}
 	case vacFix:
-		d, ok := b.draft(user.ID)
-		if !ok {
-			b.openVacationModal(ctx, i, l, user, vacationForm{}, nil, id.Origin)
-			return
+		d, hadDraft := b.draft(user.ID, id.ID)
+		if !hadDraft { // gone after half an hour: start again from what is saved
+			d = vacationDraft{editID: id.ID}
+			if id.ID == 0 {
+				b.openVacationModal(ctx, i, l, user, vacationForm{}, nil, id.Origin)
+				return
+			}
 		}
 		if d.editID == 0 {
 			b.openVacationModal(ctx, i, l, user, d.form, nil, id.Origin)
@@ -790,7 +799,11 @@ func (b *Bot) handleVacation(ctx context.Context, i *discordgo.InteractionCreate
 		case !ok:
 			b.ephemeral(i, l.T("vacation.gone"))
 		default:
-			b.openVacationModal(ctx, i, l, user, d.form, &v, id.Origin)
+			f := d.form
+			if !hadDraft {
+				f = vacationForm{From: inputDate(v.From), To: inputDate(v.To), Where: whereOf(v), Note: v.Note}
+			}
+			b.openVacationModal(ctx, i, l, user, f, &v, id.Origin)
 		}
 	}
 }
@@ -833,11 +846,17 @@ func vacationModal(l *i18n.Locale, guilds []api.UserGuild, f vacationForm, editi
 		if utf8.RuneCountInString(hint) > 100 {
 			hint = l.T("vacation.modal_started_short", "date", first)
 		}
-		noteHint = l.T("vacation.modal_note_hint_yours")
-		if !editing.Everywhere {
-			if h := l.T("vacation.modal_note_hint_named", "servers", joinAnd(l, guildNames(*editing, false, false))); utf8.RuneCountInString(h) <= 100 {
-				noteHint = h
+		// Named when they fit: its servers, or all the member's for one in every server.
+		names := guildNames(*editing, false, false)
+		if editing.Everywhere {
+			names = make([]string, len(guilds))
+			for n, g := range guilds {
+				names[n] = g.Name
 			}
+		}
+		noteHint = l.T("vacation.modal_note_hint_yours")
+		if h := l.T("vacation.modal_note_hint_named", "servers", joinAnd(l, names)); len(names) > 0 && utf8.RuneCountInString(h) <= 100 {
+			noteHint = h
 		}
 		fields = append(fields, text(optTo, l.T("vacation.modal_to"), truncate(hint, 100), f.To, "6/1", true, 10))
 	} else {

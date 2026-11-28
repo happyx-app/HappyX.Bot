@@ -440,6 +440,6 @@
   "vacation.overlaps_dates": "Non salvate: si sovrappongono alle tue ferie {dates} ({where}). Cambia le date.",
   "vacation.overlaps_last": "Non salvate: si sovrappongono alle tue ferie {dates} ({where}). Cambia l'ultimo giorno.",
   "vacation.overlaps_inside": "Quei giorni sono già nelle tue ferie {dates} ({where}). Non serve aggiungerli.",
-  "vacation.notice_changed": "🌴 {admin} ha cambiato le ferie che ti aveva messo su **{server}**: ora sono {dates}. Se è un errore, toglile su {link}.",
-  "vacation.notice_changed_cmd": "🌴 {admin} ha cambiato le ferie che ti aveva messo su **{server}**: ora sono {dates}. Se è un errore, toglile con {vacation_cmd}."
+  "vacation.notice_changed": "🌴 {admin} ha cambiato delle ferie che ti erano state messe su **{server}**: ora sono {dates}. Se è un errore, toglile su {link}.",
+  "vacation.notice_changed_cmd": "🌴 {admin} ha cambiato delle ferie che ti erano state messe su **{server}**: ora sono {dates}. Se è un errore, toglile con {vacation_cmd}."
 }

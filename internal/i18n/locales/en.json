@@ -441,6 +441,6 @@
   "vacation.overlaps_dates": "Not saved: it overlaps your vacation {dates} ({where}). Change the dates.",
   "vacation.overlaps_last": "Not saved: it overlaps your vacation {dates} ({where}). Change the last day.",
   "vacation.overlaps_inside": "Those days are already in your vacation {dates} ({where}). No need to add them.",
-  "vacation.notice_changed": "🌴 {admin} changed the vacation they set for you in **{server}**: it is now {dates}. If that's wrong, remove it at {link}.",
-  "vacation.notice_changed_cmd": "🌴 {admin} changed the vacation they set for you in **{server}**: it is now {dates}. If that's wrong, remove it with {vacation_cmd}."
+  "vacation.notice_changed": "🌴 {admin} changed a vacation set for you in **{server}**: it's now {dates}. If that's wrong, remove it at {link}.",
+  "vacation.notice_changed_cmd": "🌴 {admin} changed a vacation set for you in **{server}**: it's now {dates}. If that's wrong, remove it with {vacation_cmd}."
 }

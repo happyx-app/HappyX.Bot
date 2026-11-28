@@ -438,6 +438,6 @@
   "vacation.overlaps_dates": "No s'han desat: se solapen amb les teves vacances {dates} ({where}). Canvia les dates.",
   "vacation.overlaps_last": "No s'han desat: se solapen amb les teves vacances {dates} ({where}). Canvia l'últim dia.",
   "vacation.overlaps_inside": "Aquests dies ja són dins de les teves vacances {dates} ({where}). No cal afegir-los.",
-  "vacation.notice_changed": "🌴 {admin} ha canviat les vacances que et va posar a **{server}**: ara són {dates}. Si és un error, treu-les a {link}.",
-  "vacation.notice_changed_cmd": "🌴 {admin} ha canviat les vacances que et va posar a **{server}**: ara són {dates}. Si és un error, treu-les amb {vacation_cmd}."
+  "vacation.notice_changed": "🌴 {admin} ha canviat unes vacances que et van posar a **{server}**: ara són {dates}. Si és un error, treu-les a {link}.",
+  "vacation.notice_changed_cmd": "🌴 {admin} ha canviat unes vacances que et van posar a **{server}**: ara són {dates}. Si és un error, treu-les amb {vacation_cmd}."
 }

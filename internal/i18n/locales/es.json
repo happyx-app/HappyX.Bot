@@ -441,6 +441,6 @@
   "vacation.overlaps_dates": "No se han guardado: se solapan con tus vacaciones {dates} ({where}). Cambia las fechas.",
   "vacation.overlaps_last": "No se han guardado: se solapan con tus vacaciones {dates} ({where}). Cambia el último día.",
   "vacation.overlaps_inside": "Esos días ya están en tus vacaciones {dates} ({where}). No hace falta añadirlos.",
-  "vacation.notice_changed": "🌴 {admin} ha cambiado las vacaciones que te puso en **{server}**: ahora son {dates}. Si es un error, quítalas en {link}.",
-  "vacation.notice_changed_cmd": "🌴 {admin} ha cambiado las vacaciones que te puso en **{server}**: ahora son {dates}. Si es un error, quítalas con {vacation_cmd}."
+  "vacation.notice_changed": "🌴 {admin} ha cambiado unas vacaciones que te pusieron en **{server}**: ahora son {dates}. Si es un error, quítalas en {link}.",
+  "vacation.notice_changed_cmd": "🌴 {admin} ha cambiado unas vacaciones que te pusieron en **{server}**: ahora son {dates}. Si es un error, quítalas con {vacation_cmd}."
 }

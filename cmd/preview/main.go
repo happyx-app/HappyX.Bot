@@ -67,6 +67,11 @@ func main() {
 		if p.Command != "" {
 			fmt.Fprintf(&b, "<div class=\"reply-to\">↱ <b>ana</b> used <span class=\"cmd\">%s</span></div>\n", html.EscapeString(p.Command))
 		}
+		if p.Modal != nil {
+			writeModal(&b, p.Modal)
+			b.WriteString("</section>\n")
+			continue
+		}
 		fmt.Fprintf(&b, `<div class="msg"><img class="avatar" alt="" src="data:image/svg+xml;base64,%s"><div class="body">`, base64.StdEncoding.EncodeToString(logo))
 		b.WriteString(`<div class="author">HappyX <span class="tag">APP</span> <span class="time">Today at 13:00</span></div>`)
 		openSelect = p.OpenSelect
@@ -125,6 +130,42 @@ func writeMessage(b *strings.Builder, m *discordgo.MessageSend) {
 		b.WriteString("</div>")
 	}
 	writeComponents(b, m.Components)
+}
+
+// writeModal draws a modal: its title, and each field with its label, hint and value (or
+// placeholder); a select shows what is chosen and its options.
+func writeModal(b *strings.Builder, m *discordgo.InteractionResponseData) {
+	fmt.Fprintf(b, "<div class=\"modal\"><div class=\"mtitle\">%s</div>", html.EscapeString(m.Title))
+	for _, c := range m.Components {
+		l, ok := c.(discordgo.Label)
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(b, "<div class=\"mfield\"><div class=\"mlabel\">%s</div>", html.EscapeString(l.Label))
+		if l.Description != "" {
+			fmt.Fprintf(b, "<div class=\"mhint\">%s</div>", html.EscapeString(l.Description))
+		}
+		switch in := l.Component.(type) {
+		case discordgo.TextInput:
+			text, class := in.Value, "minput"
+			if text == "" {
+				text, class = in.Placeholder, "minput empty"
+			}
+			fmt.Fprintf(b, "<div class=\"%s\">%s</div>", class, html.EscapeString(text))
+		case discordgo.SelectMenu:
+			b.WriteString(`<div class="menu">`)
+			for _, o := range in.Options {
+				fmt.Fprintf(b, "<div class=\"opt%s\">%s", map[bool]string{true: " on"}[o.Default], html.EscapeString(optionLabel(o)))
+				if o.Description != "" {
+					fmt.Fprintf(b, "<small>%s</small>", html.EscapeString(o.Description))
+				}
+				b.WriteString("</div>")
+			}
+			b.WriteString("</div>")
+		}
+		b.WriteString("</div>")
+	}
+	b.WriteString(`<div class="row mfoot"><span class="btn secondary">Cancel</span><span class="btn primary">Submit</span></div></div>`)
 }
 
 // writeComponents draws button rows, and the Components v2 layout: containers, text,
@@ -308,6 +349,10 @@ code{background:#2b2d31;border-radius:4px;padding:0 3px;font-size:14px}
 .container{background:#2b2d31;border-left:4px solid;border-radius:8px;padding:12px 16px 16px;margin-top:4px;max-width:520px;font-size:15px}.container>.content{margin-top:8px}
 .container hr{border:0;border-top:1px solid #3f4147;margin:12px 0 4px}
 .select{flex:1;display:flex;justify-content:space-between;align-items:center;background:#1e1f22;border:1px solid #1e1f22;border-radius:4px;padding:8px 12px;font-size:14px;color:#dbdee1}.select.empty{color:#949ba4}.menu{display:grid;background:#2b2d31;border:1px solid #1e1f22;border-radius:4px;margin-top:-4px;margin-bottom:8px}.menu .opt{padding:8px 12px;font-size:14px;color:#dbdee1}.menu .opt.on{background:#404249}.menu small{display:block;color:#949ba4;font-size:12px}.select i{font-style:normal;color:#b5bac1}
+.modal{background:#313338;border:1px solid #1e1f22;border-radius:8px;max-width:460px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.mtitle{font-size:20px;font-weight:600;color:#f2f3f5;margin-bottom:12px}.mfield{margin-top:16px}.mlabel{font-size:15px;font-weight:600;color:#f2f3f5}
+.mhint{font-size:13px;color:#b5bac1;margin:2px 0 6px}.minput{background:#1e1f22;border-radius:4px;padding:10px;font-size:15px;min-height:1.2em}.minput.empty{color:#87898c}
+.mfoot{justify-content:flex-end;margin-top:20px}
 .ephemeral{font-size:12px;color:#949ba4;margin-top:4px}.ephemeral u{color:#00a8fc;text-decoration:none}
 </style></head><body>
 `

@@ -59,8 +59,8 @@ func (b *Bot) handleDMCommand(ctx context.Context, i *discordgo.InteractionCreat
 		return
 	}
 	if sub.Name == cmdVacation {
-		// A vacation counts in every server: any of them reads the dates in its timezone.
-		b.dmVacation(ctx, i, l, guilds[0].Guild, user, sub.Options)
+		// Vacations are the member's, wherever they apply: no server to pick here.
+		b.cmdVacation(ctx, i, l, user, sub.Options)
 		return
 	}
 	if sub.Name == cmdPause {
@@ -149,30 +149,11 @@ func (b *Bot) dmAct(ctx context.Context, l *i18n.Locale, g api.Guild, user *disc
 		b.syncSurveyCard(gl, g, user, true)
 		return text(l.T("options.paused_cmd", "guild", g.Name, "resume_cmd", b.resumeMention()))
 	default: // cmdResume
-		ended, err := b.resume(ctx, g, user)
+		ended, later, err := b.resume(ctx, g, user)
 		if err != nil {
 			return text(b.errorText(l, err))
 		}
 		b.syncSurveyCard(gl, g, user, false)
-		return text(resumedText(l, g.Name, ended))
+		return text(resumedText(l, g.Name, ended, later))
 	}
-}
-
-// dmVacation is /happyx vacation in a DM.
-func (b *Bot) dmVacation(ctx context.Context, i *discordgo.InteractionCreate, l *i18n.Locale, g api.Guild, user *discordgo.User, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	var fromText, toText string
-	for _, o := range opts {
-		switch o.Name {
-		case optFrom:
-			fromText = o.StringValue()
-		case optTo:
-			toText = o.StringValue()
-		}
-	}
-	text, _, err := b.setVacation(ctx, g, l, user, fromText, toText)
-	if err != nil {
-		b.replyError(i, l, err)
-		return
-	}
-	b.ephemeral(i, text)
 }

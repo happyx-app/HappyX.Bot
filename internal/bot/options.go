@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -144,7 +143,7 @@ func (b *Bot) handleOptions(ctx context.Context, i *discordgo.InteractionCreate,
 			Content: content, Components: []discordgo.MessageComponent{}, AllowedMentions: &discordgo.MessageAllowedMentions{},
 		})
 	case actionResume:
-		ended, err := b.resume(ctx, g, user)
+		ended, later, err := b.resume(ctx, g, user)
 		if err != nil {
 			b.replyError(i, l, err)
 			return
@@ -152,21 +151,18 @@ func (b *Bot) handleOptions(ctx context.Context, i *discordgo.InteractionCreate,
 		if i.Message != nil && i.Message.Flags&discordgo.MessageFlagsEphemeral == 0 {
 			// The paused survey card: today's survey comes back to be answered.
 			b.respond(i, discordgo.InteractionResponseUpdateMessage, b.resumedSurvey(l, g, id.Day, user))
-			if len(ended) > 0 {
-				lines := make([]string, len(ended))
-				for n, v := range ended {
-					lines[n] = vacationEndedText(l, g.Name, v)
-				}
-				b.followUp(i, strings.Join(lines, "\n"))
+			if lines := endedLines(l, g.Name, ended, later); lines != "" {
+				b.followUp(i, lines)
 			}
 			return
 		}
 		b.syncSurveyCard(l, g, user, false)
 		b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-			Content: resumedText(l, g.Name, ended), Components: []discordgo.MessageComponent{}, AllowedMentions: &discordgo.MessageAllowedMentions{},
+			Content: resumedText(l, g.Name, ended, later), Components: []discordgo.MessageComponent{}, AllowedMentions: &discordgo.MessageAllowedMentions{},
 		})
 	case actionVacation:
-		b.respond(i, discordgo.InteractionResponseModal, vacationModal(l, id))
+		// In the survey's language, like the options; the answer replaces them.
+		b.openVacationModal(ctx, i, l, user, vacationForm{}, nil, originText)
 	}
 }
 
@@ -231,39 +227,4 @@ func (b *Bot) yesterday(g api.Guild, day string) bool {
 func surveyOpen(g api.Guild, day string, now time.Time) bool {
 	today := guildToday(g, now)
 	return day >= today.AddDate(0, 0, -1).Format(isoDate) && day <= today.Format(isoDate)
-}
-
-func vacationModal(l *i18n.Locale, id surveyID) *discordgo.InteractionResponseData {
-	id.Action = actionVacModal
-	input := func(field, label, placeholder string) discordgo.MessageComponent {
-		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
-			CustomID: field, Label: label, Style: discordgo.TextInputShort, Required: true, MaxLength: 10, Placeholder: placeholder,
-		}}}
-	}
-	return &discordgo.InteractionResponseData{
-		CustomID: id.String(),
-		Title:    l.T("vacation.modal_title"),
-		Components: []discordgo.MessageComponent{
-			input(optFrom, l.T("vacation.modal_from"), "20/12"),
-			input(optTo, l.T("vacation.modal_to"), "6/1"),
-		},
-	}
-}
-
-// handleVacationModal sets the vacation typed in the modal. On success the options turn into the
-// confirmation; a date it can't read gets its own reply, so the options stay to try again.
-func (b *Bot) handleVacationModal(ctx context.Context, i *discordgo.InteractionCreate, id surveyID, data discordgo.ModalSubmitInteractionData) {
-	g, l := b.guildAndLocale(ctx, id.GuildID)
-	text, ok, err := b.setVacation(ctx, g, l, interactionUser(i), modalValue(data, optFrom), modalValue(data, optTo))
-	if err != nil {
-		b.replyError(i, l, err)
-		return
-	}
-	if !ok {
-		b.ephemeral(i, text)
-		return
-	}
-	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-		Content: text, Components: []discordgo.MessageComponent{}, AllowedMentions: &discordgo.MessageAllowedMentions{},
-	})
 }

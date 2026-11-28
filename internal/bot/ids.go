@@ -18,8 +18,7 @@ const (
 	actionRemood    = "remood"    // button on the faces shown by «change»: record the new mood
 	actionStop      = "stop"      // button on surveys sent before «Options»: stop getting this guild's survey
 	actionOptions   = "opts"      // button: the member's options for this guild's survey
-	actionVacation  = "vac"       // button: open the vacation modal
-	actionVacModal  = "vacmodal"  // modal submit: set the vacation
+	actionVacation  = "vac"       // button: open the modal to add a vacation
 	actionPause     = "pause"     // button: ask to confirm the pause
 	actionPauseOK   = "pauseok"   // button: pause this guild's survey
 	actionCancel    = "cancel"    // button: back to the options
@@ -59,7 +58,7 @@ func parseSurveyID(v string) (surveyID, bool) {
 		if mood < 1 || mood > 5 {
 			return surveyID{}, false
 		}
-	case actionStop, actionOptions, actionVacation, actionVacModal, actionPause, actionPauseOK, actionCancel, actionResume, actionAnswer:
+	case actionStop, actionOptions, actionVacation, actionPause, actionPauseOK, actionCancel, actionResume, actionAnswer:
 		if mood != 0 {
 			return surveyID{}, false
 		}

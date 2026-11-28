@@ -3,6 +3,8 @@ package bot
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -14,39 +16,73 @@ import (
 // the card's own options, /happyx status, /happyx pause or resume, in a server or in the DM.
 
 // resume makes the member get the guild's survey again. Being back also ends the vacations going
-// on today, and says so; the days already gone stay vacation, and one planned for later stays.
-// It returns the vacations it ended. An API from before vacations answers 404.
-func (b *Bot) resume(ctx context.Context, g api.Guild, user *discordgo.User) ([]api.Vacation, error) {
+// on today, and says so; the days already gone stay vacation, and the ones planned for later
+// stay. It returns the vacations it ended and the later ones that apply in g. An API from before
+// vacations answers 404.
+func (b *Bot) resume(ctx context.Context, g api.Guild, user *discordgo.User) (ended, later []api.Vacation, err error) {
 	yes := true
 	if err := b.api.UpsertMember(ctx, g.DiscordID, user.ID, user.Username, b.userName(g.DiscordID, user), &yes); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ended, err := b.api.EndVacations(ctx, g.DiscordID, user.ID)
+	ended, err = b.api.EndVacations(ctx, g.DiscordID, user.ID)
 	if errors.Is(err, api.ErrNotFound) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return ended, err
+	if err != nil || len(ended) == 0 {
+		return ended, nil, err
+	}
+	vs, err := b.api.Vacations(ctx, g.DiscordID, user.ID)
+	if err != nil {
+		b.log.Warn("vacations after resuming", "guild", g.DiscordID, "err", err)
+		return ended, nil, nil // the reply just doesn't list the later ones
+	}
+	for _, v := range vs {
+		if !slices.ContainsFunc(ended, func(e api.Vacation) bool { return e.ID == v.ID }) {
+			later = append(later, v)
+		}
+	}
+	return ended, later, nil
 }
 
-// resumedText is the reply to resuming g's survey, with the vacations that ended, if any.
-func resumedText(l *i18n.Locale, guildName string, ended []api.Vacation) string {
-	text := l.T("resume.done", "guild", guildName)
+// resumedText is the reply to resuming g's survey, with the vacations that ended, if any, and
+// the ones still planned.
+func resumedText(l *i18n.Locale, guildName string, ended, later []api.Vacation) string {
+	text := l.T("resume.done", "guild", escapeMarkdown(guildName))
 	if guildName == "" {
 		text = l.T("resume.done_here")
 	}
-	for _, v := range ended {
-		text += "\n" + vacationEndedText(l, guildName, v)
+	if lines := endedLines(l, guildName, ended, later); lines != "" {
+		text += "\n" + lines
 	}
 	return text
 }
 
-// vacationEndedText says a vacation ended because the member came back: their own, in every
-// server, or the one the admins of guildName set.
+// endedLines say which vacations ended because the member came back, and which stay planned.
+func endedLines(l *i18n.Locale, guildName string, ended, later []api.Vacation) string {
+	if len(ended) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(ended)+1)
+	for _, v := range ended {
+		lines = append(lines, vacationEndedText(l, guildName, v))
+	}
+	if len(later) > 0 {
+		items := make([]string, len(later))
+		for n, v := range later {
+			items[n] = l.T("resume.vacation_later_item", "dates", vacationSpan(l, v.From, v.To), "where", vacationWhere(l, v))
+		}
+		lines = append(lines, l.T("resume.vacations_later", "list", joinAnd(l, items)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// vacationEndedText says a vacation ended because the member came back: their own, wherever it
+// applies, or one the admins of guildName set.
 func vacationEndedText(l *i18n.Locale, guildName string, v api.Vacation) string {
 	if v.SetByAdmin {
-		return l.T("resume.vacation_ended_admin", "guild", guildName, "from", discordDate(v.From), "to", discordDate(v.To))
+		return l.T("resume.vacation_ended_admin", "guild", escapeMarkdown(guildName), "dates", vacationDates(l, v.From, v.To))
 	}
-	return l.T("resume.vacation_ended", "from", discordDate(v.From), "to", discordDate(v.To))
+	return l.T("resume.vacation_ended", "dates", vacationDates(l, v.From, v.To), "where", vacationIn(l, v))
 }
 
 // syncSurveyCard turns g's open survey in the member's DM into the paused card, or the paused

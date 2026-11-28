@@ -28,6 +28,10 @@ var (
 type Error struct {
 	Status  int
 	Message string
+	// Overlaps is, for a vacation that clashes with another, that other one.
+	Overlaps *Vacation
+	// Max is, for one vacation too many, how many there can be.
+	Max int
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("api: %d %s", e.Status, e.Message) }
@@ -724,10 +728,12 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
 		var e struct {
-			Error string `json:"error"`
+			Error    string    `json:"error"`
+			Overlaps *Vacation `json:"overlaps"`
+			Max      int       `json:"max"`
 		}
-		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&e)
-		return &Error{Status: res.StatusCode, Message: e.Error}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&e)
+		return &Error{Status: res.StatusCode, Message: e.Error, Overlaps: e.Overlaps, Max: e.Max}
 	}
 	if out != nil {
 		return json.NewDecoder(res.Body).Decode(out)
@@ -735,14 +741,40 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	return nil
 }
 
-// Vacation is one stretch of days, both included, when the member gets no survey or game. Guild
-// is "" for the member's own, which applies in every server.
+// Vacation is one stretch of days, both included, when the member gets no survey or game: their
+// own, in every server (Everywhere) or in Guilds, or one an admin set for them in a server
+// (SetByAdmin, Guilds holds that one server).
 type Vacation struct {
-	From       string `json:"from"` // YYYY-MM-DD
-	To         string `json:"to"`
-	GuildID    string `json:"discord_guild_id"`
+	ID         int64           `json:"id"`
+	From       string          `json:"from"` // YYYY-MM-DD
+	To         string          `json:"to"`
+	Everywhere bool            `json:"everywhere"`
+	Guilds     []VacationGuild `json:"guilds"`
+	// Note is what the member tells the admins of those servers.
+	Note       string `json:"note"`
 	SetByAdmin bool   `json:"set_by_admin"`
+	// SetByName is how the admin who set it is shown in its server.
+	SetByName string `json:"set_by_name"`
 }
+
+// VacationGuild is one of the servers a vacation applies in.
+type VacationGuild struct {
+	DiscordID string `json:"discord_guild_id"`
+	Name      string `json:"name"`
+}
+
+// VacationInput is a vacation to add or change: dates YYYY-MM-DD, in every server or in GuildIDs.
+type VacationInput struct {
+	From       string   `json:"from"`
+	To         string   `json:"to"`
+	Everywhere bool     `json:"everywhere"`
+	GuildIDs   []string `json:"discord_guild_ids"`
+	Note       string   `json:"note"`
+}
+
+// MaxUpcomingVacations is how many of their own vacations a member can have that haven't ended,
+// as in the API.
+const MaxUpcomingVacations = 10
 
 // Vacations lists the vacations that apply to the member in the server and haven't ended.
 func (c *Client) Vacations(ctx context.Context, guildID, userID string) ([]Vacation, error) {
@@ -751,15 +783,41 @@ func (c *Client) Vacations(ctx context.Context, guildID, userID string) ([]Vacat
 	return vs, err
 }
 
-// SetVacation sets the member's own vacation, for every server, with the dates as YYYY-MM-DD.
-func (c *Client) SetVacation(ctx context.Context, guildID, userID, from, to string) (Vacation, error) {
+func userVacationsPath(userID string) string {
+	return "/v1/users/" + url.PathEscape(userID) + "/vacations"
+}
+
+// UserVacations lists the user's vacations that haven't ended, in the servers they are still in,
+// by first day: their own and the ones admins set for them.
+func (c *Client) UserVacations(ctx context.Context, userID string) ([]Vacation, error) {
+	var vs []Vacation
+	err := c.do(ctx, http.MethodGet, userVacationsPath(userID), nil, &vs)
+	return vs, err
+}
+
+// AddVacation adds one of the user's own vacations. A clash is an *Error with Overlaps, and the
+// limit one with Max.
+func (c *Client) AddVacation(ctx context.Context, userID string, in VacationInput) (Vacation, error) {
 	var v Vacation
-	err := c.do(ctx, http.MethodPut, memberPath(guildID, userID)+"/vacation", map[string]string{"from": from, "to": to}, &v)
+	err := c.do(ctx, http.MethodPost, userVacationsPath(userID), in, &v)
 	return v, err
 }
 
+// ChangeVacation changes one of the user's own vacations; once it started, only its last day and
+// its note.
+func (c *Client) ChangeVacation(ctx context.Context, userID string, id int64, in VacationInput) (Vacation, error) {
+	var v Vacation
+	err := c.do(ctx, http.MethodPut, userVacationsPath(userID)+"/"+strconv.FormatInt(id, 10), in, &v)
+	return v, err
+}
+
+// DeleteVacation removes one of the user's vacations, also one an admin set for them.
+func (c *Client) DeleteVacation(ctx context.Context, userID string, id int64) error {
+	return c.do(ctx, http.MethodDelete, userVacationsPath(userID)+"/"+strconv.FormatInt(id, 10), nil, nil)
+}
+
 // EndVacations is /happyx resume: the member's vacations that cover today in the server, their
-// own and the one an admin set for them there, end yesterday. Later ones stay. It returns the
+// own and the ones admins set for them there, end yesterday. Later ones stay. It returns the
 // ones it ended, as they were.
 func (c *Client) EndVacations(ctx context.Context, guildID, userID string) ([]Vacation, error) {
 	var vs []Vacation
@@ -775,6 +833,8 @@ type VacationNotice struct {
 	SetByID string `json:"set_by_discord_user_id"`
 	From    string `json:"from"`
 	To      string `json:"to"`
+	// Changed: the admin changed one the member was already told about.
+	Changed bool `json:"changed"`
 }
 
 func (c *Client) VacationNotices(ctx context.Context) ([]VacationNotice, error) {

@@ -261,7 +261,7 @@ func teamModal(l *i18n.Locale, id teamID, channel, body string) *discordgo.Inter
 			CustomID:    "body",
 			Label:       l.T("team.modal_label"),
 			Style:       discordgo.TextInputParagraph,
-			Required:    true,
+			Required:    new(true),
 			MinLength:   1,
 			MaxLength:   api.TeamNoteMaxLength,
 			Placeholder: l.T("team.modal_placeholder"),

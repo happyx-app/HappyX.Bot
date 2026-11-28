@@ -214,7 +214,7 @@ func kudosModal(l *i18n.Locale, id kudosID, to *discordgo.User) *discordgo.Inter
 			CustomID:    "message",
 			Label:       l.T("kudos.modal_label"),
 			Style:       discordgo.TextInputParagraph,
-			Required:    true,
+			Required:    new(true),
 			MinLength:   1,
 			MaxLength:   kudosMaxLength,
 			Placeholder: l.T("kudos.modal_placeholder"),

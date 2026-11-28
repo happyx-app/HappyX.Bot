@@ -216,6 +216,12 @@ func TestGameQuestionRotates(t *testing.T) {
 func TestPreviews(t *testing.T) {
 	for _, code := range i18n.Codes() {
 		for _, p := range Previews(code) {
+			if p.Modal != nil {
+				if p.Modal.Title == "" || len(p.Modal.Components) == 0 {
+					t.Errorf("%s: modal %q is empty", code, p.Title)
+				}
+				continue
+			}
 			if p.Msg == nil || (p.Msg.Content == "" && len(p.Msg.Embeds) == 0 && len(p.Msg.Components) == 0) {
 				t.Errorf("%s: %q is empty", code, p.Title)
 			}
@@ -499,7 +505,7 @@ func TestKudosMenu(t *testing.T) {
 		t.Fatalf("modal title has %d characters: %q", n, m.Title)
 	}
 	in := m.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.TextInput)
-	if !in.Required || in.MaxLength != kudosMaxLength || in.CustomID != "message" {
+	if in.Required == nil || !*in.Required || in.MaxLength != kudosMaxLength || in.CustomID != "message" {
 		t.Fatalf("modal input: %+v", in)
 	}
 	if got := kudosModal(i18n.Get("es"), kudosID{}, &discordgo.User{Username: "bea", GlobalName: "Bea"}).Title; got != "Kudos para Bea" {

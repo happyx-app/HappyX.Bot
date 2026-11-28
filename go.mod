@@ -3,7 +3,7 @@ module github.com/happyx-app/HappyX.Bot
 go 1.27.3
 
 require (
-	github.com/bwmarrin/discordgo v0.29.0
+	github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac
 	github.com/fogleman/gg v1.3.0
 	golang.org/x/image v0.47.0
 )

@@ -84,8 +84,9 @@ func TestVacationDates(t *testing.T) {
 	}{
 		{es, "2027-02-01", "2027-02-05", "1–5 feb 2027", "del 1 al 5 feb 2027"},
 		{es, "2026-12-22", "2027-01-06", "22 dic 2026 – 6 ene 2027", "del 22 dic 2026 al 6 ene 2027"},
-		{es, "2026-12-09", "2026-12-09", "9 dic 2026", "el 9 dic 2026"},
-		{en, "2026-11-30", "2026-12-02", "30 Nov 2026 – 2 Dec 2026", "from 30 Nov 2026 to 2 Dec 2026"},
+		{es, "2026-12-09", "2026-12-09", "9 dic 2026", "del 9 dic 2026"},
+		{en, "2026-11-30", "2026-12-02", "Nov 30, 2026 – Dec 2, 2026", "from Nov 30, 2026 to Dec 2, 2026"},
+		{en, "2027-02-01", "2027-02-05", "Feb 1–5, 2027", "from Feb 1 to 5, 2027"},
 	} {
 		if got := vacationSpan(c.l, c.from, c.to); got != c.span {
 			t.Errorf("span %s %s: %q, want %q", c.from, c.to, got, c.span)
@@ -245,7 +246,7 @@ func TestVacationModal(t *testing.T) {
 		t.Fatalf("started: only the last day and the note: %+v", m.Components)
 	}
 	last := m.Components[0].(discordgo.Label)
-	if last.Description != "Empezaron el 1 feb 2027 (solo Equipo Demo). El primer día no se puede cambiar." {
+	if last.Description != "Empezaron el 1 feb 2027, en Equipo Demo. El primer día no se puede cambiar." {
 		t.Errorf("started hint: %q", last.Description)
 	}
 	if note := m.Components[1].(discordgo.Label); note.Description != "Solo la ven los admins de Equipo Demo" {
@@ -321,11 +322,18 @@ func TestSaveVacation(t *testing.T) {
 	got, _ = json.Marshal(responses[1])
 	if responses[1]["type"] != float64(discordgo.InteractionResponseChannelMessageWithSource) ||
 		!strings.Contains(string(got), "No se han guardado: se solapan con tus vacaciones del 22 dic 2026 al 6 ene 2027 (todos tus servidores).") ||
-		!strings.Contains(string(got), "hxv:fix:0:t") || !strings.Contains(string(got), "hxv:edit:2:t") || !strings.Contains(string(got), "Cambiar las del 22 dic") {
+		!strings.Contains(string(got), "hxv:fix:0:l") || !strings.Contains(string(got), "hxv:edit:2:l") || !strings.Contains(string(got), "Cambiar las del 22 dic") {
 		t.Errorf("clash: %s", got)
 	}
 	if d, ok := b.draft(fUser); !ok || d.form.Note != "Curso" {
 		t.Errorf("what was typed is kept to fix it: %+v", d)
+	}
+
+	// Days already in the one it clashes with: nothing to fix.
+	b.saveVacation(context.Background(), i, es, user, vacationForm{From: "2/1", To: "4/1", Where: []string{whereAll}}, 0, "")
+	got, _ = json.Marshal(responses[2])
+	if !strings.Contains(string(got), "Esos días ya están en tus vacaciones del 22 dic 2026 al 6 ene 2027 (todos tus servidores). No hace falta añadirlos.") || strings.Contains(string(got), "hxv:") {
+		t.Errorf("inside another: %s", got)
 	}
 }
 

@@ -177,6 +177,33 @@ func vacationIn(l *i18n.Locale, v api.Vacation) string {
 	return l.T("vacation.in_some", "servers", joinAnd(l, guildNames(v, true, true)))
 }
 
+// plainIn is vacationIn for modals, which don't show markdown.
+func plainIn(l *i18n.Locale, v api.Vacation) string {
+	if v.Everywhere {
+		return l.T("vacation.in_all")
+	}
+	return l.T("vacation.in_some", "servers", joinAnd(l, guildNames(v, false, false)))
+}
+
+// covers reports whether a already takes every day and server of in: then in adds nothing.
+func covers(a api.Vacation, in api.VacationInput) bool {
+	if in.From < a.From || a.To < in.To {
+		return false
+	}
+	if a.Everywhere {
+		return true
+	}
+	if in.Everywhere {
+		return false
+	}
+	for _, id := range in.GuildIDs {
+		if !slices.ContainsFunc(a.Guilds, func(g api.VacationGuild) bool { return g.DiscordID == id }) {
+			return false
+		}
+	}
+	return true
+}
+
 // vacationLine is one vacation in the list: its days, where, its note and who set it.
 func vacationLine(l *i18n.Locale, v api.Vacation) string {
 	parts := []string{"**" + vacationSpan(l, v.From, v.To) + "**", vacationWhere(l, v)}
@@ -484,10 +511,11 @@ func (b *Bot) handleAutocomplete(ctx context.Context, i *discordgo.InteractionCr
 // new message; from a modal, updating the message it was opened from (origin). What can't be
 // saved gets its own message, with a button to fix it.
 func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, l *i18n.Locale, user *discordgo.User, f vacationForm, editID int64, origin string) {
-	in, problem := f.input(l, b.vacationToday(ctx, i.GuildID))
+	today := b.vacationToday(ctx, i.GuildID)
+	in, problem := f.input(l, today)
 	if problem != "" {
 		b.keepDraft(user.ID, f, editID)
-		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, problem, nil))
+		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, problem, nil, origin))
 		return
 	}
 	var v api.Vacation
@@ -500,10 +528,23 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 	var apiErr *api.Error
 	switch {
 	case errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Overlaps != nil:
-		b.keepDraft(user.ID, f, editID)
 		o := *apiErr.Overlaps
-		text := l.T("vacation.overlaps", "dates", vacationDates(l, o.From, o.To), "where", vacationWhere(l, o))
-		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, text, &o))
+		args := []any{"dates", vacationDates(l, o.From, o.To), "where", vacationWhere(l, o)}
+		if editID == 0 && covers(o, in) {
+			// Those days are already off there: nothing to fix.
+			b.ephemeral(i, l.T("vacation.overlaps_inside", args...))
+			return
+		}
+		b.keepDraft(user.ID, f, editID)
+		// Only what the form can change: the last day of one that started; the dates when there
+		// is a single server.
+		key := "vacation.overlaps"
+		if in.From < today.Format(isoDate) {
+			key = "vacation.overlaps_last"
+		} else if guilds, err := b.api.UserGuilds(ctx, user.ID); err == nil && len(guilds) <= 1 {
+			key = "vacation.overlaps_dates"
+		}
+		b.respond(i, discordgo.InteractionResponseChannelMessageWithSource, vacationProblem(l, l.T(key, args...), &o, origin))
 		return
 	case errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Max > 0:
 		b.ephemeral(i, l.T("vacation.at_max", "max", apiErr.Max))
@@ -516,6 +557,21 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 		return
 	}
 	saved := l.T("vacation.saved", "dates", vacationDates(l, v.From, v.To), "where", vacationIn(l, v))
+	// What was typed and couldn't be saved: done with once saved, or still to fix after changing
+	// the one it clashed with.
+	var back []discordgo.MessageComponent
+	if d, ok := b.draft(user.ID); ok {
+		if d.editID == editID {
+			b.vacationDrafts.Delete(user.ID)
+		} else if origin == originText {
+			back = []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				discordgo.Button{Label: l.T("vacation.fix_new"), Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: originText}.String()},
+			}}}
+		}
+	}
+	if back == nil {
+		back = []discordgo.MessageComponent{}
+	}
 	switch origin {
 	case originList:
 		data, err := b.vacationList(ctx, l, user, saved)
@@ -527,7 +583,7 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 		b.respond(i, discordgo.InteractionResponseUpdateMessage, data)
 	case originText:
 		b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-			Content: saved + "\n" + l.T("vacation.see", "command", b.vacationMention()), Components: []discordgo.MessageComponent{},
+			Content: saved + "\n" + l.T("vacation.see", "command", b.vacationMention()), Components: back,
 			AllowedMentions: &discordgo.MessageAllowedMentions{},
 		})
 	default:
@@ -536,18 +592,22 @@ func (b *Bot) saveVacation(ctx context.Context, i *discordgo.InteractionCreate, 
 }
 
 // vacationProblem says why a vacation wasn't saved, with a button to fix what was typed and, when
-// it clashes with another of theirs, one to change that one instead.
-func vacationProblem(l *i18n.Locale, text string, clash *api.Vacation) *discordgo.InteractionResponseData {
+// it clashes with another of theirs, one to change that one instead. Saving from there updates
+// this message, with the list again if it came from the list (origin).
+func vacationProblem(l *i18n.Locale, text string, clash *api.Vacation, origin string) *discordgo.InteractionResponseData {
+	if origin != originList {
+		origin = originText
+	}
 	fix := l.T("vacation.fix")
 	if clash != nil {
 		fix = l.T("vacation.fix_new")
 	}
 	row := []discordgo.MessageComponent{
-		discordgo.Button{Label: fix, Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: originText}.String()},
+		discordgo.Button{Label: fix, Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: origin}.String()},
 	}
 	if clash != nil && !clash.SetByAdmin && clash.ID != 0 {
 		label := l.T("vacation.edit_other", "date", shortDate(l, clash.From))
-		row = append(row, discordgo.Button{Label: truncate(label, 80), Style: discordgo.SecondaryButton, CustomID: vacID{Action: vacEdit, ID: clash.ID, Origin: originText}.String()})
+		row = append(row, discordgo.Button{Label: truncate(label, 80), Style: discordgo.SecondaryButton, CustomID: vacID{Action: vacEdit, ID: clash.ID, Origin: origin}.String()})
 	}
 	return &discordgo.InteractionResponseData{
 		Content: text, Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}},
@@ -716,11 +776,11 @@ func (b *Bot) handleVacation(ctx context.Context, i *discordgo.InteractionCreate
 	case vacFix:
 		d, ok := b.draft(user.ID)
 		if !ok {
-			b.openVacationModal(ctx, i, l, user, vacationForm{}, nil, originText)
+			b.openVacationModal(ctx, i, l, user, vacationForm{}, nil, id.Origin)
 			return
 		}
 		if d.editID == 0 {
-			b.openVacationModal(ctx, i, l, user, d.form, nil, originText)
+			b.openVacationModal(ctx, i, l, user, d.form, nil, id.Origin)
 			return
 		}
 		v, ok, err := b.findVacation(ctx, user.ID, d.editID)
@@ -730,7 +790,7 @@ func (b *Bot) handleVacation(ctx context.Context, i *discordgo.InteractionCreate
 		case !ok:
 			b.ephemeral(i, l.T("vacation.gone"))
 		default:
-			b.openVacationModal(ctx, i, l, user, d.form, &v, originText)
+			b.openVacationModal(ctx, i, l, user, d.form, &v, id.Origin)
 		}
 	}
 }
@@ -769,10 +829,11 @@ func vacationModal(l *i18n.Locale, guilds []api.UserGuild, f vacationForm, editi
 		if d, err := time.Parse(isoDate, first); err == nil {
 			first = dayWithYear(l, d)
 		}
-		hint := l.T("vacation.modal_started", "date", first, "where", plainWhere(l, *editing))
+		hint := l.T("vacation.modal_started", "date", first, "where", plainIn(l, *editing))
 		if utf8.RuneCountInString(hint) > 100 {
 			hint = l.T("vacation.modal_started_short", "date", first)
 		}
+		noteHint = l.T("vacation.modal_note_hint_yours")
 		if !editing.Everywhere {
 			if h := l.T("vacation.modal_note_hint_named", "servers", joinAnd(l, guildNames(*editing, false, false))); utf8.RuneCountInString(h) <= 100 {
 				noteHint = h
@@ -784,6 +845,13 @@ func vacationModal(l *i18n.Locale, guilds []api.UserGuild, f vacationForm, editi
 			text(optFrom, l.T("vacation.modal_from"), l.T("vacation.modal_from_hint"), f.From, "20/12", true, 10),
 			text(optTo, l.T("vacation.modal_to"), l.T("vacation.modal_to_hint"), f.To, "6/1", true, 10),
 		)
+		if len(guilds) == 1 {
+			if h := l.T("vacation.modal_note_hint_named", "servers", guilds[0].Name); utf8.RuneCountInString(h) <= 100 {
+				noteHint = h
+			} else {
+				noteHint = l.T("vacation.modal_note_hint_yours")
+			}
+		}
 		if len(guilds) > 1 {
 			where := f.Where
 			if len(where) == 0 {
@@ -853,10 +921,14 @@ func (b *Bot) notifyVacations(ctx context.Context) {
 		}
 		l := i18n.Get(g.Language)
 		// Without the web's address, /happyx vacation lists it to be removed.
-		content := l.T("vacation.notice_cmd", "admin", "<@"+n.SetByID+">", "server", escapeMarkdown(g.Name),
+		key := "vacation.notice"
+		if n.Changed {
+			key = "vacation.notice_changed"
+		}
+		content := l.T(key+"_cmd", "admin", "<@"+n.SetByID+">", "server", escapeMarkdown(g.Name),
 			"dates", vacationDates(l, n.From, n.To), "vacation_cmd", b.vacationMention())
 		if b.webURL != "" {
-			content = l.T("vacation.notice", "admin", "<@"+n.SetByID+">", "server", escapeMarkdown(g.Name),
+			content = l.T(key, "admin", "<@"+n.SetByID+">", "server", escapeMarkdown(g.Name),
 				"dates", vacationDates(l, n.From, n.To), "link", "<"+b.webURL+"/#/me>", "vacation_cmd", b.vacationMention())
 		}
 		msg := &discordgo.MessageSend{Content: content, AllowedMentions: &discordgo.MessageAllowedMentions{}}

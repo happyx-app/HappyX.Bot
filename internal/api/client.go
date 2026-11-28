@@ -833,6 +833,8 @@ type VacationNotice struct {
 	SetByID string `json:"set_by_discord_user_id"`
 	From    string `json:"from"`
 	To      string `json:"to"`
+	// Changed: the admin changed one the member was already told about.
+	Changed bool `json:"changed"`
 }
 
 func (c *Client) VacationNotices(ctx context.Context) ([]VacationNotice, error) {

@@ -22,6 +22,8 @@ type Preview struct {
 	// OpenSelect shows the select with this placeholder open, with its options and their
 	// descriptions, as Discord does once it is clicked.
 	OpenSelect string
+	// Modal, instead of a message: the form the bot opens.
+	Modal *discordgo.InteractionResponseData
 }
 
 // Sample IDs and names used by the previews. cmd/preview shows these IDs as names.
@@ -184,7 +186,7 @@ func Previews(code string) []Preview {
 		{Title: "Vacation", Channel: "#general", Command: "/happyx vacation from:1/2 to:5/2 where:" + l.T("vacation.choice_here") + " note:Curso de formación", Ephemeral: true,
 			Msg: text(l.T("vacation.saved", "dates", vacationDates(l, vacCourse.From, vacCourse.To), "where", vacationIn(l, vacCourse)) + "\n" + l.T("vacation.see", "command", b.vacationMention()))},
 		{Title: "Vacation with a date it can't read", Channel: "#general", Command: "/happyx vacation from:mañana to:6/1", Ephemeral: true,
-			Msg: data(vacationProblem(l, l.T("vacation.bad_date", "date", "mañana"), nil))},
+			Msg: data(vacationProblem(l, l.T("vacation.bad_date", "date", "mañana"), nil, ""))},
 		{Title: "/happyx vacation without dates", Channel: "#general", Command: "/happyx vacation", Ephemeral: true, OpenSelect: l.T("vacation.pick"),
 			Msg: data(vacationListMessage(l, []api.Vacation{vacByAdmin, vacEverywhere, vacCourse}, ""))},
 		{Title: "/happyx vacation without vacations", Channel: "#general", Command: "/happyx vacation", Ephemeral: true,
@@ -194,11 +196,25 @@ func Previews(code string) []Preview {
 		{Title: "After removing one (the list updates)", Channel: "#general", Ephemeral: true,
 			Msg: data(vacationListMessage(l, []api.Vacation{vacByAdmin, vacEverywhere}, l.T("vacation.removed", "dates", vacationDates(l, vacCourse.From, vacCourse.To))))},
 		{Title: "New vacation that overlaps another", Channel: "#general", Ephemeral: true,
-			Msg: data(vacationProblem(l, l.T("vacation.overlaps", "dates", vacationDates(l, vacEverywhere.From, vacEverywhere.To), "where", vacationWhere(l, vacEverywhere)), &vacEverywhere))},
+			Msg: data(vacationProblem(l, l.T("vacation.overlaps", "dates", vacationDates(l, vacEverywhere.From, vacEverywhere.To), "where", vacationWhere(l, vacEverywhere)), &vacEverywhere, ""))},
+		{Title: "New vacation whose days are already in another", Channel: "#general", Command: "/happyx vacation from:2/1 to:4/1", Ephemeral: true,
+			Msg: text(l.T("vacation.overlaps_inside", "dates", vacationDates(l, vacEverywhere.From, vacEverywhere.To), "where", vacationWhere(l, vacEverywhere)))},
+		{Title: "After changing the one it overlapped (back to the new one)", Channel: "#general", Ephemeral: true,
+			Msg: &discordgo.MessageSend{Content: l.T("vacation.saved", "dates", vacationDates(l, "2026-12-22", "2027-01-03"), "where", vacationIn(l, vacEverywhere)) + "\n" + l.T("vacation.see", "command", b.vacationMention()),
+				Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+					discordgo.Button{Label: l.T("vacation.fix_new"), Style: discordgo.PrimaryButton, CustomID: vacID{Action: vacFix, Origin: originText}.String()}}}}}},
+		{Title: "Vacation modal: add (two servers)", Channel: "#general", Modal: vacationModal(l, previewUserGuilds, vacationForm{}, nil, false, originList)},
+		{Title: "Vacation modal: add (one server)", Channel: "#general", Modal: vacationModal(l, previewUserGuilds[:1], vacationForm{}, nil, false, originList)},
+		{Title: "Vacation modal: change", Channel: "#general", Modal: vacationModal(l, previewUserGuilds,
+			vacationForm{From: inputDate(vacCourse.From), To: inputDate(vacCourse.To), Where: whereOf(vacCourse), Note: vacCourse.Note}, &vacCourse, false, originList)},
+		{Title: "Vacation modal: change one that started", Channel: "#general", Modal: vacationModal(l, previewUserGuilds,
+			vacationForm{To: inputDate(vacEverywhere.To), Note: vacEverywhere.Note}, &vacEverywhere, true, originList)},
 		{Title: "Status with vacations", Channel: "#general", Command: "/happyx status", Ephemeral: true,
 			Msg: data(b.statusMessage(l, g, l.T("status.you_receiving"), "", vacationLinesPreview(l), false, false, 12, 0))},
 		{Title: "Vacation an admin set on the web", Channel: "DM", Msg: text(l.T("vacation.notice", "admin", "<@"+PreviewAdminID+">", "server", g.Name,
 			"dates", vacationDates(l, "2026-12-09", "2026-12-10"), "link", "<https://happyx.example.com/#/me>", "vacation_cmd", b.vacationMention()))},
+		{Title: "Vacation an admin changed on the web", Channel: "DM", Msg: text(l.T("vacation.notice_changed", "admin", "<@"+PreviewAdminID+">", "server", g.Name,
+			"dates", vacationDates(l, "2026-12-09", "2026-12-11"), "link", "<https://happyx.example.com/#/me>", "vacation_cmd", b.vacationMention()))},
 		{Title: "Weekly report", Channel: "DM", Msg: reportMessage(l, g, previewReport())},
 		{Title: "Weekly report with a day below the threshold", Channel: "DM", Msg: reportMessage(l, g, previewPartlyWithheld())},
 		{Title: "Weekly report when no day reached the threshold", Channel: "DM", Msg: reportMessage(l, g, previewWithheld())},
@@ -369,9 +385,10 @@ func closedWithGame(l *i18n.Locale, g api.Guild, survey *discordgo.MessageSend) 
 
 // Sample vacations for the previews.
 var (
-	vacEverywhere = api.Vacation{ID: 2, From: "2026-12-22", To: "2027-01-06", Everywhere: true, Note: "¡Navidad en Menorca!"}
-	vacCourse     = api.Vacation{ID: 3, From: "2027-02-01", To: "2027-02-05", Guilds: []api.VacationGuild{{DiscordID: PreviewGuildID, Name: "Equipo Demo"}}, Note: "Curso de formación"}
-	vacByAdmin    = api.Vacation{ID: 1, From: "2026-12-09", To: "2026-12-10", Guilds: []api.VacationGuild{{DiscordID: "100000000000000002", Name: "Partidas del jueves"}}, SetByAdmin: true, SetByName: "alex"}
+	vacEverywhere     = api.Vacation{ID: 2, From: "2026-12-22", To: "2027-01-06", Everywhere: true, Note: "¡Navidad en Menorca!"}
+	previewUserGuilds = []api.UserGuild{{Guild: api.Guild{DiscordID: PreviewGuildID, Name: "Equipo Demo"}}, {Guild: api.Guild{DiscordID: "100000000000000002", Name: "Partidas del jueves"}}}
+	vacCourse         = api.Vacation{ID: 3, From: "2027-02-01", To: "2027-02-05", Guilds: []api.VacationGuild{{DiscordID: PreviewGuildID, Name: "Equipo Demo"}}, Note: "Curso de formación"}
+	vacByAdmin        = api.Vacation{ID: 1, From: "2026-12-09", To: "2026-12-10", Guilds: []api.VacationGuild{{DiscordID: "100000000000000002", Name: "Partidas del jueves"}}, SetByAdmin: true, SetByName: "alex"}
 )
 
 func vacationLinesPreview(l *i18n.Locale) string {

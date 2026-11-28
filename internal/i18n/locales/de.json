@@ -382,7 +382,7 @@
   "dm.paused_here": "Pausiert",
   "dm.all_paused": "Du hast die Umfrage schon auf allen deinen Servern pausiert. Um sie wieder zu bekommen, nutze {resume_cmd}.",
   "opt.where.name": "wo",
-  "opt.where.description": "Auf all deinen Servern (ohne Auswahl) oder nur auf diesem",
+  "opt.where.description": "Alle deine Server ohne Auswahl, oder nur einer",
   "opt.note.name": "notiz",
   "opt.note.description": "Nur die Admins der gewählten Server sehen sie",
   "date.with_year": "{day}. {month} {year}",
@@ -430,10 +430,16 @@
   "vacation.modal_note": "Notiz für die Admins (optional)",
   "vacation.modal_note_hint": "Nur die Admins der gewählten Server sehen sie",
   "vacation.modal_note_hint_named": "Nur die Admins von {servers} sehen sie",
-  "vacation.modal_started": "Begonnen am {date} ({where}). Der erste Tag lässt sich nicht ändern.",
+  "vacation.modal_started": "Begonnen am {date}, {where}. Der erste Tag lässt sich nicht ändern.",
   "vacation.modal_started_short": "Begonnen am {date}. Der erste Tag lässt sich nicht ändern.",
   "status.vacations": "**Urlaub:**",
   "status.vacation_line": "{dates} ({where})",
   "resume.vacations_later": "Weiter geplant: {list}.",
-  "resume.vacation_later_item": "**{dates}** ({where})"
+  "resume.vacation_later_item": "**{dates}** ({where})",
+  "vacation.modal_note_hint_yours": "Nur die Admins deiner Server sehen sie",
+  "vacation.overlaps_dates": "Nicht gespeichert: Er überschneidet sich mit deinem Urlaub {dates} ({where}). Ändere die Daten.",
+  "vacation.overlaps_last": "Nicht gespeichert: Er überschneidet sich mit deinem Urlaub {dates} ({where}). Ändere den letzten Tag.",
+  "vacation.overlaps_inside": "Diese Tage liegen schon in deinem Urlaub {dates} ({where}). Du musst nichts hinzufügen.",
+  "vacation.notice_changed": "🌴 {admin} hat deinen Urlaub auf **{server}** geändert: jetzt {dates}. Falls das ein Fehler ist, entferne ihn unter {link}.",
+  "vacation.notice_changed_cmd": "🌴 {admin} hat deinen Urlaub auf **{server}** geändert: jetzt {dates}. Falls das ein Fehler ist, entferne ihn mit {vacation_cmd}."
 }
